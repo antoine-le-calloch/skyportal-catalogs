@@ -83,3 +83,35 @@ creating a catalog.
 python -m spatial.maxi upload --base-url https://fritz.science \
   --input data/maxi.csv --group-id 1588
 ```
+
+## Galaxy catalog recipes
+
+Download the full FITS tables from the [REGALADE releases](https://github.com/htranin/regalade#data-access)
+and the [NASA/IPAC NED-LVS release page](https://ned.ipac.caltech.edu/NED::LVS/).
+Use the uncompressed FITS files so the scripts can read each table in chunks.
+The NED-LVS input must include the `Diam`, `Diam_ba`, and `Diam_pa` columns
+introduced in the April 2026 release.
+
+```sh
+python -m galaxy.regalade --catalog-fits data/regalade.fits --output data/regalade.csv
+python -m galaxy.ned_lvs --catalog-fits data/NEDLVS.fits --output data/ned-lvs.csv
+```
+
+Both recipes use the [original SkyPortal FITS mappings](https://github.com/skyportal/skyportal/blob/4eddea523f7bb46354a838c1cc4071c355c0e9ca/skyportal/handlers/api/galaxy.py).
+REGALADE converts log stellar masses to solar masses and derives the axis ratio
+from the two axes. NED-LVS prefers the redshift-independent distance and its
+uncertainty when available. It halves the published diameter to get the
+semi-major axis. Missing values become empty CSV fields. Both recipes preserve
+negative redshifts and omit rows with invalid names, coordinates, distances,
+or distance and redshift uncertainties.
+
+From a SkyPortal checkout with [PR #7438](https://github.com/skyportal/skyportal/pull/7438)
+applied, run its operator CLI with your instance's database configuration.
+The import appends rows to the named catalog.
+
+```sh
+python -m tools.import_galaxies --catalog-name REGALADE --input /path/to/regalade.csv
+python -m tools.import_galaxies --catalog-name NEDLVS --input /path/to/ned-lvs.csv
+```
+
+Pass `--group-id` for each group that should have access when creating a catalog.

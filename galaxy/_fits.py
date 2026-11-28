@@ -1,0 +1,101 @@
+"""Write mapped FITS columns to Galaxy CSV in bounded batches."""
+
+import argparse
+import csv
+from pathlib import Path
+from tempfile import NamedTemporaryFile
+
+from astropy.io import fits
+import numpy as np
+
+
+def names(column):
+    values = np.asarray(column)
+    if values.dtype.kind == "S":
+        values = np.char.decode(values, "utf-8")
+    return np.char.strip(values.astype("U"))
+
+
+def numeric(column):
+    return np.asarray(column, dtype=np.float64)
+
+
+def csv_columns(mapped):
+    """Apply the legacy Galaxy row filters and encode missing fields as nulls."""
+    keep = (
+        (mapped["name"] != "")
+        & (mapped["ra"] >= 0)
+        & (mapped["ra"] < 360)
+        & (mapped["dec"] >= -90)
+        & (mapped["dec"] <= 90)
+    )
+    for field in ("distmpc", "distmpc_unc", "redshift_error"):
+        if field in mapped:
+            keep &= ~(mapped[field] < 0)
+
+    for values in mapped.values():
+        values = values[keep]
+        if values.dtype.kind == "f":
+            missing = ~np.isfinite(values)
+            if missing.any():
+                values = values.astype(object)
+                values[missing] = None
+        yield values
+
+
+def write_catalog(source, output, map_chunk, chunk_size):
+    if source.resolve() == output.resolve():
+        raise ValueError("Input and output must be different files")
+    if chunk_size <= 0:
+        raise ValueError("Chunk size must be positive")
+
+    # Compressed FITS cannot be memory-mapped. Unpack it first to keep RAM bounded.
+    with source.open("rb") as stream:
+        if stream.read(2) in (b"\x1f\x8b", b"BZ", b"PK", b"\xfd7", b"\x1f\x9d"):
+            raise ValueError(
+                "Unpack the catalog to a plain FITS file before conversion"
+            )
+
+    output.parent.mkdir(parents=True, exist_ok=True)
+    temporary = None
+    try:
+        with fits.open(source, memmap=True, character_as_bytes=True) as hdus:
+            if len(hdus) < 2 or not isinstance(hdus[1], fits.BinTableHDU):
+                raise ValueError("Expected a FITS binary table in the first extension")
+            table = hdus[1].data
+            with NamedTemporaryFile(
+                mode="w", encoding="utf-8", newline="", dir=output.parent, delete=False
+            ) as stream:
+                temporary = Path(stream.name)
+                writer = csv.writer(stream)
+                count = 0
+                for start in range(0, len(table), chunk_size):
+                    mapped = map_chunk(table[start : start + chunk_size])
+                    if start == 0:
+                        writer.writerow(mapped)
+                    columns = list(csv_columns(mapped))
+                    writer.writerows(zip(*columns, strict=True))
+                    count += len(columns[0])
+
+            if count == 0:
+                raise ValueError("No valid galaxy rows found")
+            temporary.replace(output)
+            return count
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+
+
+def run_cli(label, map_chunk):
+    parser = argparse.ArgumentParser(description=f"Prepare {label} Galaxy CSV")
+    parser.add_argument("--catalog-fits", required=True, type=Path)
+    parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument("--chunk-size", type=int, default=100_000)
+    args = parser.parse_args()
+    try:
+        count = write_catalog(
+            args.catalog_fits, args.output, map_chunk, args.chunk_size
+        )
+    except (OSError, KeyError, ValueError) as error:
+        parser.exit(1, f"{error}\n")
+    print(f"Wrote {count:,} {label} galaxies to {args.output}")
