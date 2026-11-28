@@ -115,3 +115,32 @@ python -m tools.import_galaxies --catalog-name NEDLVS --input /path/to/ned-lvs.c
 ```
 
 Pass `--group-id` for each group that should have access when creating a catalog.
+
+## Download and upload over HTTPS
+
+These commands require a SkyPortal deployment with the resumable catalog
+upload API from [PR #7438](https://github.com/skyportal/skyportal/pull/7438) and
+a `SKYPORTAL_TOKEN` with **System admin** access. Run them on your own machine.
+
+```sh
+python -m catalog_upload regalade --base-url https://skyportal.example.org
+python -m catalog_upload ned-lvs --base-url https://skyportal.example.org
+python -m catalog_upload simbad --base-url https://skyportal.example.org \
+  --release 2026-11 --basic /path/to/basic.csv.gz --ident /path/to/ident.csv.gz
+```
+
+The two Galaxy commands download the full FITS catalog, prepare a compressed
+Galaxy CSV, upload it in chunks, and wait for SkyPortal to report the result.
+Pass `--catalog-fits` to reuse a local FITS file or choose a different HTTPS
+source. The defaults are REGALADE v2 and NASA/IPAC's current NED-LVS release.
+Pass `--catalog-name` to set the destination Galaxy catalog name, and
+`--group-id` for each group to grant access when creating a catalog.
+
+The SIMBAD command takes a matched pair of prepared `basic` and `ident` CSVs
+from the same release. Both inputs can be local files or HTTPS URLs. The
+command accepts plain CSV and gzip-compressed CSV.
+
+Downloads and prepared files are cached under `data/uploads` by default.
+Keep the same cache and rerun the same command to resume a partial upload or
+check an import that is still loading. Use a fresh `--cache-dir` to fetch a
+new NED-LVS release. Use an uncompressed FITS source for either Galaxy recipe.

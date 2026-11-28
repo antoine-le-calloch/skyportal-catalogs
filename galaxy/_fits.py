@@ -2,6 +2,9 @@
 
 import argparse
 import csv
+from contextlib import ExitStack
+import gzip
+from io import TextIOWrapper
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
@@ -43,7 +46,7 @@ def csv_columns(mapped):
         yield values
 
 
-def write_catalog(source, output, map_chunk, chunk_size):
+def write_catalog(source, output, map_chunk, chunk_size, *, compress=False):
     if source.resolve() == output.resolve():
         raise ValueError("Input and output must be different files")
     if chunk_size <= 0:
@@ -63,11 +66,27 @@ def write_catalog(source, output, map_chunk, chunk_size):
             if len(hdus) < 2 or not isinstance(hdus[1], fits.BinTableHDU):
                 raise ValueError("Expected a FITS binary table in the first extension")
             table = hdus[1].data
-            with NamedTemporaryFile(
-                mode="w", encoding="utf-8", newline="", dir=output.parent, delete=False
-            ) as stream:
+            with ExitStack() as stack:
+                stream = stack.enter_context(
+                    NamedTemporaryFile(mode="wb", dir=output.parent, delete=False)
+                )
                 temporary = Path(stream.name)
-                writer = csv.writer(stream)
+                binary = stream
+                if compress:
+                    binary = stack.enter_context(
+                        gzip.GzipFile(
+                            filename="",
+                            mode="wb",
+                            fileobj=stream,
+                            compresslevel=1,
+                            mtime=0,
+                        )
+                    )
+                writer = csv.writer(
+                    stack.enter_context(
+                        TextIOWrapper(binary, encoding="utf-8", newline="")
+                    )
+                )
                 count = 0
                 for start in range(0, len(table), chunk_size):
                     mapped = map_chunk(table[start : start + chunk_size])
