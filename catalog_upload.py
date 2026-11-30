@@ -16,6 +16,7 @@ from urllib.request import urlopen
 from _catalog_upload import CatalogUpload, file_manifest
 from galaxy import ned_lvs, regalade
 from galaxy._fits import write_catalog
+from simbad import export as simbad_export
 
 REGALADE_URL = (
     "https://drive.usercontent.google.com/download"
@@ -129,6 +130,14 @@ def prepare_snapshot_file(source, cache_dir, label):
 
 
 def prepare_simbad(args):
+    if args.basic is None and args.ident is None:
+        release, basic, ident = simbad_export.export(
+            args.tap, args.cache_dir / f"simbad-{cache_key(args.tap)}"
+        )
+        args.release = args.release or release
+        args.basic, args.ident = str(basic), str(ident)
+    elif args.basic is None or args.ident is None or not args.release:
+        raise ValueError("Pass --release, --basic, and --ident together")
     label = {"kind": "simbad", "release": args.release}
     files = {
         name: prepare_snapshot_file(
@@ -155,12 +164,20 @@ def main():
                 "--catalog-name", help="Override the SkyPortal catalog name"
             )
         else:
-            command.add_argument("--release", required=True)
             command.add_argument(
-                "--basic", required=True, help="Matched basic CSV path or HTTPS URL"
+                "--release",
+                help="Release label; defaults to the exported snapshot's update date",
             )
             command.add_argument(
-                "--ident", required=True, help="Matched ident CSV path or HTTPS URL"
+                "--tap",
+                default=simbad_export.CDS_TAP,
+                help="SIMBAD TAP service or mirror to export from",
+            )
+            command.add_argument(
+                "--basic", help="Matched basic CSV path or HTTPS URL"
+            )
+            command.add_argument(
+                "--ident", help="Matched ident CSV path or HTTPS URL"
             )
 
     args = parser.parse_args()
@@ -182,7 +199,14 @@ def main():
         }
         result = portal.upload(manifest, files)
         print(json.dumps(result, indent=2, sort_keys=True))
-    except (OSError, URLError, HTTPException, ValueError, KeyError) as error:
+    except (
+        OSError,
+        URLError,
+        HTTPException,
+        ValueError,
+        KeyError,
+        simbad_export.TapError,
+    ) as error:
         parser.exit(1, f"{error}\n")
 
 

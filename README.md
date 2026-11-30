@@ -125,8 +125,7 @@ a `SKYPORTAL_TOKEN` with **System admin** access. Run them on your own machine.
 ```sh
 python -m catalog_upload regalade --base-url https://skyportal.example.org
 python -m catalog_upload ned-lvs --base-url https://skyportal.example.org
-python -m catalog_upload simbad --base-url https://skyportal.example.org \
-  --release 2026-11 --basic /path/to/basic.csv.gz --ident /path/to/ident.csv.gz
+python -m catalog_upload simbad --base-url https://skyportal.example.org
 ```
 
 The two Galaxy commands download the full FITS catalog, prepare a compressed
@@ -136,9 +135,26 @@ source. The defaults are REGALADE v2 and NASA/IPAC's current NED-LVS release.
 Pass `--catalog-name` to set the destination Galaxy catalog name, and
 `--group-id` for each group to grant access when creating a catalog.
 
-The SIMBAD command takes a matched pair of prepared `basic` and `ident` CSVs
-from the same release. Both inputs can be local files or HTTPS URLs. The
-command accepts plain CSV and gzip-compressed CSV.
+The SIMBAD command exports `basic` and `ident` from the
+[SIMBAD TAP service](https://simbad.cds.unistra.fr/simbad/sim-tap) and labels
+the release with the newest `basic.update_date`. Pass `--tap` to export from a
+mirror such as `https://simbad.idia.ac.za/simbad/sim-tap` or
+`https://simbad.cfa.harvard.edu/simbad/sim-tap`, and `--release` to choose the
+label. The export runs [the SIMBAD recipe](simbad/export.py) to fetch each table
+in ranges of `oid`. Each response stays under the service's 2M-row cap, and any
+range that reaches it is halved and fetched again. The recipe compares the row totals
+with the service's counts. It drops identifiers whose object is missing from
+`basic` and blanks out-of-range positions so the object still resolves by name.
+The full export takes several hours. Rerun the same command to resume it.
+
+```sh
+python -m simbad.export --tap https://simbad.idia.ac.za/simbad/sim-tap \
+  --output-dir data/simbad
+```
+
+To upload an existing matched pair instead, pass `--release`, `--basic`, and
+`--ident` together. Both inputs can be local files or HTTPS URLs, as plain or
+gzip-compressed CSV.
 
 Downloads and prepared files are cached under `data/uploads` by default.
 Keep the same cache and rerun the same command to resume a partial upload or
