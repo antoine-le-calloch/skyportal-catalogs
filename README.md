@@ -45,7 +45,7 @@ To build from a saved HEASARC TAP VOTable, pass `--survey-votable PATH` to
 `prepare`. It needs the columns `name`, `ra`, `dec`, `error_radius`,
 `catalog`, and `catalog_source_number` in catalog and source-number order.
 
-The current Fritz catalog is shared with the **MAXI** group, ID 1588.
+The current Fritz catalog is shared with the **Sitewide Group**, ID 1.
 
 ## Fermi 4FGL-DR2
 
@@ -81,7 +81,7 @@ creating a catalog.
 
 ```sh
 python -m spatial.maxi upload --base-url https://fritz.science \
-  --input data/maxi.csv --group-id 1588
+  --input data/maxi.csv --group-id 1
 ```
 
 ## Galaxy catalog recipes
